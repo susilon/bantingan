@@ -18,7 +18,6 @@ class Installer
 {
     public static function postInstall(Event $event)
     {
-        echo 'test';
         $vendorDir = $event->getComposer()->getConfig()->get('vendor-dir');
         $baseDir = dirname($vendorDir);
         

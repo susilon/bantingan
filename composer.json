@@ -1,7 +1,7 @@
 {
     "name": "susilon/bantingan",
     "description": "Bantingan MVC framework V3, with PHP8 support",
-    "version": "0.0.22",
+    "version": "0.0.23",
     "type": "library",
     "license": "MIT",
     "autoload": {
@@ -17,15 +17,15 @@
         }
     ],
     "require": {
-        "php": "^8.0",
-        "symfony/routing": "^5.2",
+        "php": "^8.1",
+        "symfony/routing": "^5.4 || ^6.0 || ^7.0",
         "smarty/smarty": "^4.2",
-        "gabordemooij/redbean": "dev-master",
+        "gabordemooij/redbean": "^5.9",
         "dompdf/dompdf": "^3.1.5",
         "phpoffice/phpspreadsheet": "^5.5.0",
         "phpmailer/phpmailer": "^7.0.2",
         "gregwar/captcha": "^1.2",
-        "symfony/yaml": "^5.2"
+        "symfony/yaml": "^5.4 || ^6.0 || ^7.0"
     },
     "scripts": {
         "post-install-cmd": [

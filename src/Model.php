@@ -5,7 +5,7 @@ namespace Bantingan;
 
     Bantingan Framework v3
     Copyright (C) 2023 by Susilo Nurcahyo
-    susilonurcahyo@gmail.comm    
+    susilonurcahyo@gmail.com
 
     Some library are copyright to their respective owners.
 
@@ -15,7 +15,7 @@ namespace Bantingan;
 
     Bantingan Framework is free, open source, and GPL friendly. You can use it for commercial projects, open source projects, or really almost whatever you want.   
 
-    This application is provided to you “as is” without warranty of any kind, either express or implied, including, but not limited to, the implied warranties of merchantability, fitness for a particular purpose or non-infringement.
+    This application is provided to you "as is" without warranty of any kind, either express or implied, including, but not limited to, the implied warranties of merchantability, fitness for a particular purpose or non-infringement.
 */
 use \RedBeanPHP\R as R;
 
@@ -31,17 +31,15 @@ class Model extends \RedBeanPHP\SimpleModel
         $classpath = explode("\\",get_called_class());
         $tableName = end($classpath); 
         
-        $this->tablename = isset($_tablename)?$_tablename:lcfirst(str_replace("Model","",$tableName));      
+        $this->tablename = isset($_tablename) ? $_tablename : lcfirst(str_replace("Model","",$tableName));      
         if ($this->tablename == "Base") {
             $this->tablename = null;
         }           
 
-        // need to check if redbeans already started
         if (!isset($GLOBALS['redbeans'])) 
         {            
-            $dbfreeze = APPLICATION_SETTINGS["RedBeanPHP_Freeze"]??false;
+            $dbfreeze = APPLICATION_SETTINGS["RedBeanPHP_Freeze"] ?? false;
             foreach (DATABASE_SETTINGS as $key => $dbsettings) {   
-                // check if no existing key
                 if (!isset(R::$toolboxes[$key])) {
                     if ($dbsettings["type"] == "sqlite")
                     {
@@ -62,11 +60,14 @@ class Model extends \RedBeanPHP\SimpleModel
         }
     }   
 
-    public function __call($method,$arguments) {        
-        if(method_exists($this, $method)) {
-            $this->setConnection();                            
-            return call_user_func_array(array($this,$method),$arguments);
+    public function __call($method, $arguments) {
+        if (method_exists($this, $method)) {
+            $this->setConnection();
+            $reflection = new \ReflectionMethod($this, $method);
+            $reflection->setAccessible(true);
+            return $reflection->invokeArgs($this, $arguments);
         }
+        return null;
     }
 
     private function setConnection($selectedDB=null)
@@ -92,7 +93,6 @@ class Model extends \RedBeanPHP\SimpleModel
             $tablename = $this->tablename;
         }
         if (isset($tablename)) {          
-            //$this->redbeans = R::load(strtolower($tablename), $id);
             return R::load(strtolower($tablename), $id);
         } 
         throw new \Exception('Cannot create object, table name is unknown.', 50);           
@@ -104,7 +104,6 @@ class Model extends \RedBeanPHP\SimpleModel
             $tablename = $this->tablename;
         }
         if (isset($tablename)) {         
-            //$this->redbeans = R::dispense(strtolower($tablename));  
             return R::dispense(strtolower($tablename));  
         } 
         throw new \Exception('Cannot create object, table name is unknown.', 50);           
@@ -178,6 +177,8 @@ class Model extends \RedBeanPHP\SimpleModel
         if (isset($tablename)) {     
             $redbeans = null; 
             if (count($parameterarray) > 0) {
+                $keys = [];
+                $values = [];
                 foreach ($parameterarray as $key => $value) {
                     $keys[] = $key."=?";
                     $values[] = $value;
@@ -229,35 +230,27 @@ class Model extends \RedBeanPHP\SimpleModel
     	if (isset($this->tablename)) {  
 	        try {
 	            if (!isset($query)) {
-	                // limit protection
 	                $limit = "";
                     if (isset(APPLICATION_SETTINGS["RedBeanPHP_Rowlimit"])) {
 	                    if ((int)APPLICATION_SETTINGS["RedBeanPHP_Rowlimit"] > 0) {
-                            // config limit
-	                        $limit = $this->dbType =="postgresql"?"limit ".(int)APPLICATION_SETTINGS["RedBeanPHP_Rowlimit"]:"limit 0,".(int)APPLICATION_SETTINGS["RedBeanPHP_Rowlimit"];                        
+	                        $limit = $this->dbType == "postgresql" ? "limit ".(int)APPLICATION_SETTINGS["RedBeanPHP_Rowlimit"] : "limit 0,".(int)APPLICATION_SETTINGS["RedBeanPHP_Rowlimit"];                        
 	                    } else if ((int)APPLICATION_SETTINGS["RedBeanPHP_Rowlimit"] == -1) {
-                            // unlimited
 	                        $limit = "";
 	                    } else {
-                            // default limit
-                            $limit = $this->dbType =="postgresql"?"limit 1000":"limit 0,1000";
+                            $limit = $this->dbType == "postgresql" ? "limit 1000" : "limit 0,1000";
                         }
 	                } else {
-                        $limit = $this->dbType =="postgresql"?"limit 1000":"limit 0,1000";
+                        $limit = $this->dbType == "postgresql" ? "limit 1000" : "limit 0,1000";
                     }
                     
 	                $query = "select * from ".$this->tablename." ".$limit;
 	            }            
-	            return isset($parameter)?R::getAll($query, $parameter):R::getAll($query);   
+	            return isset($parameter) ? R::getAll($query, $parameter) : R::getAll($query);   
 	        }
-            catch (Throwable $err) 
+            catch (\Throwable $err) 
             { 
-				throw new Exception($err->getMessage(), 50);
+				throw new \Exception($err->getMessage(), 50);
 			}
-	        catch(Exception $err)
-	        {
-	            throw new Exception($err->getMessage(), 50);
-	        }
 	    } 
 
 	    throw new \Exception('Cannot get object, table name is unknown.', 50);
@@ -265,49 +258,36 @@ class Model extends \RedBeanPHP\SimpleModel
 
     private function getRow($query, $parameter=null) {           
         try {                                    
-            return isset($parameter)?R::getRow($query, $parameter):R::getRow($query);
+            return isset($parameter) ? R::getRow($query, $parameter) : R::getRow($query);
         }
-        catch (Throwable $err) 
+        catch (\Throwable $err) 
         { 
-            throw new Exception($err->getMessage(), 50);
-        }
-        catch(Exception $err)
-        {
-            throw new Exception($err->getMessage(), 50);            
+            throw new \Exception($err->getMessage(), 50);
         }
     }
 
     private function getCell($query, $parameter=null) {    
         try {                        
-            return isset($parameter)?R::getCell($query, $parameter):R::getCell($query);
+            return isset($parameter) ? R::getCell($query, $parameter) : R::getCell($query);
         }
-        catch (Throwable $err) 
+        catch (\Throwable $err) 
         { 
-            throw new Exception($err->getMessage(), 50);
-        }
-        catch(Exception $err)
-        {
-            throw new Exception($err->getMessage(), 50);            
+            throw new \Exception($err->getMessage(), 50);
         }
     }
 
     private function execSql($query, $parameter=null) {           
         try {                                    
-            return isset($parameter)?R::exec($query, $parameter):R::exec($query);
+            return isset($parameter) ? R::exec($query, $parameter) : R::exec($query);
         }
-        catch (Throwable $err) 
+        catch (\Throwable $err) 
         { 
-            throw new Exception($err->getMessage(), 50);
-        }
-        catch(Exception $err)
-        {
-            throw new Exception($err->getMessage(), 50);            
+            throw new \Exception($err->getMessage(), 50);
         }
     }    
 
     private function getRowWithId($id) { 
         if (isset($this->tablename)) {
-            // Validate table name to prevent SQL injection
             $tablename = preg_replace('/[^a-zA-Z0-9_]/', '', $this->tablename);
             return R::getRow("select * from $tablename where id = ?", [ $id ]);
         }           
@@ -392,7 +372,7 @@ class Model extends \RedBeanPHP\SimpleModel
         \RedBeanPHP\R::$toolboxes = [];
         unset($GLOBALS['redbeans']);
 
-        $dbfreeze = REDBEANPHP_FREEZE ?? false;
+        $dbfreeze = APPLICATION_SETTINGS["RedBeanPHP_Freeze"] ?? false;
 
         foreach (DATABASE_SETTINGS as $key => $dbsettings) {
             if ($dbsettings["type"] == "sqlite") {

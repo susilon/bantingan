@@ -35,7 +35,7 @@ class PageGenerator
 
 	public function getSmarty() 
 	{
-		if ($this->smarty == null) {
+		if ($this->smarty === null) {
 			$this->smarty = new Smarty();
 		}
 		return $this->smarty;
@@ -43,12 +43,10 @@ class PageGenerator
 
 	public function create($viewPathArg)
 	{				
-		if (!$viewPathArg) {
-			// then sets the view according to the caller function, not the url controller path
-			$this->viewHtml = BANTINGAN_ACTION_NAME. ".html";	;
-			//Detertime the full path to the view file
+		if ($viewPathArg === null) {
+			$this->viewHtml = BANTINGAN_ACTION_NAME. ".html";
 			$current_view_path = ucfirst(BANTINGAN_CONTROLLER_NAME) . "/";
-			$viewPathArg=$current_view_path . $this->viewHtml;
+			$viewPathArg = $current_view_path . $this->viewHtml;
 		} 
 
 		$namespacepath = "";

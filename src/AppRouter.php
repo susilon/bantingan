@@ -101,9 +101,9 @@ sample route.config
 					$parameters = null;
 					if (isset($routevalue["parameter"])) {
 						// path with predefined parameter
-						if (!isset($routevalue["action"])) {
-							exit('Action parameter not set at route '.$key);
-						}
+					if (!isset($routevalue["action"])) {
+						throw new \RuntimeException('Action parameter not set at route '.$key);
+					}
 						$parameters = implode("/", $routevalue["parameter"]);					
 					} else {
 						if (isset($routevalue["wildcard"]) && $routevalue["wildcard"] == true) {
@@ -156,7 +156,8 @@ sample route.config
 		if (!empty(APPLICATION_SETTINGS["BaseUrl"])) {
 			$routes->addPrefix(APPLICATION_SETTINGS["BaseUrl"]);
 		}		
-		$context = new RequestContext("/");
+		$context = new RequestContext();
+		$context->setBasePath('/');
 		$matcher = new UrlMatcher($routes, $context);
 		$path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 
