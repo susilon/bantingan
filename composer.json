@@ -20,7 +20,7 @@
         "php": "^8.1",
         "symfony/routing": "^5.4 || ^6.0 || ^7.0",
         "smarty/smarty": "^4.2",
-        "gabordemooij/redbean": "^5.9",
+        "gabordemooij/redbean": "^5.7",
         "dompdf/dompdf": "^3.1.5",
         "phpoffice/phpspreadsheet": "^5.5.0",
         "phpmailer/phpmailer": "^7.0.2",
