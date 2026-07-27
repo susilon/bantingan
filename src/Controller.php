@@ -11,11 +11,10 @@ namespace Bantingan;
 
 	Bantingan Framework is free, open source, and GPL friendly. You can use it for commercial projects, open source projects, or really almost whatever you want.	
 
-	This application is provided to you “as is” without warranty of any kind, either express or implied, including, but not limited to, the implied warranties of merchantability, fitness for a particular purpose or non-infringement.
+	This application is provided to you "as is" without warranty of any kind, either express or implied, including, but not limited to, the implied warranties of merchantability, fitness for a particular purpose or non-infringement.
 */
 use Bantingan\AppRouter;
 use Bantingan\PageGenerator;
-use Controllers;
 
 class Controller
 {
@@ -35,25 +34,24 @@ class Controller
 
 	public $smartyPlugin = [];
 
+	public $smartyPlugin = [];
+
 	public function __construct()
 	{
 		if (!isset($this->viewBag)) {
 			$this->viewBag = new \StdClass();			
 		}		
 		
-		$this->baseUrl = '//'.$_SERVER['HTTP_HOST'];
+		$this->baseUrl = '//'.($_SERVER['HTTP_HOST'] ?? '');
 		if (!empty(APPLICATION_SETTINGS["BaseUrl"])) {
 			$this->baseUrl .= '/'.APPLICATION_SETTINGS["BaseUrl"];
 		}
-		
-		$classFunction = array($this,BANTINGAN_ACTION_NAME);			
-		$method = BANTINGAN_ACTION_NAME;	
 
 		if (!method_exists($this, BANTINGAN_ACTION_NAME)) {			
 			throw new \Exception('Method does not exists', 404);			
 		} else {				
 			$findmethod = new \ReflectionMethod($this, BANTINGAN_ACTION_NAME);			
-			if ($findmethod->getNumberOfRequiredParameters() > sizeof(BANTINGAN_PARAMETER)) {
+			if ($findmethod->getNumberOfRequiredParameters() > count(BANTINGAN_PARAMETER)) {
 				throw new \Exception('Arguments not valid', 404);
 			}
 		}
@@ -67,26 +65,24 @@ class Controller
 
 	public function baseUrl() {
 		$this->basePath = __DIR__."/../";
-		$this->baseUrl = '//'.$_SERVER['HTTP_HOST'];
+		$this->baseUrl = '//'.($_SERVER['HTTP_HOST'] ?? '');
 		if (!empty(APPLICATION_SETTINGS["BaseUrl"])) {
 			$this->baseUrl .= '/'.APPLICATION_SETTINGS["BaseUrl"];
 		}
 		return $this->baseUrl;
 	}
 
-	// flash message, a one read message
 	public function flash($key, $value=null)
 	{
 		if ($value != null) {
 			$_SESSION["flashMsg"][$key] = $value;
 		} else {			
-			$value = isset($_SESSION["flashMsg"][$key])?$_SESSION["flashMsg"][$key]:null;
+			$value = $_SESSION["flashMsg"][$key] ?? null;
 			$_SESSION["flashMsg"][$key] = null;				
 		}		
 		return $value;
 	}
 
-	// return html
 	public function page($viewPathArg=null)
 	{
 		$page = new PageGenerator;
@@ -98,7 +94,6 @@ class Controller
 		return $page->create($viewPathArg);		
 	}
 
-	// stream html
 	public function view($viewPathArg=null)
 	{
 		$page = new PageGenerator;
@@ -112,59 +107,40 @@ class Controller
 		return $this;		
 	}
 
-	// stream pdf
+	private function generatePdf($viewPathArg = null)
+	{
+		$html = $this->page($viewPathArg);
+		
+		$dompdf = new \Dompdf\Dompdf();
+		$dompdf->load_html($html);
+		$dompdf->set_paper($this->paperSize ?? 'A4', $this->pageOrientation ?? 'Portrait');
+		
+		$options = $dompdf->getOptions();
+		$options->setIsRemoteEnabled(true);
+		$options->setIsPhpEnabled(true); 
+		$dompdf->setOptions($options);  
+
+		$dompdf->render();
+
+		$dompdf = $this->dompdfInjectPageCount($dompdf);
+
+		$fileName = $this->fileName ?? BANTINGAN_ACTION_NAME;
+		
+		return [$dompdf, $fileName];
+	}
+
 	protected function dompdfView($viewPathArg = null)
 	{		
-		$html = $this->page($viewPathArg);
-			
-		// instantiate and use the dompdf class
-		$dompdf = new \Dompdf\Dompdf();
-		$dompdf->load_html($html);
-		$dompdf->set_paper($this->paperSize??'A4', $this->pageOrientation??'Portrait');
-		
-		$options = $dompdf->getOptions();
-		$options->setIsRemoteEnabled(true);
-		$options->setIsPhpEnabled(true); 
-		$dompdf->setOptions($options);  
-
-		$dompdf->render();
-
-		$dompdf = $this->dompdfInjectPageCount($dompdf);
-
-		$fileName = $this->fileName?$this->fileName:BANTINGAN_ACTION_NAME;
-
-		$dompdf->stream($fileName.".pdf", array("Attachment" => false));
+		[$dompdf, $fileName] = $this->generatePdf($viewPathArg);
+		$dompdf->stream($fileName.".pdf", ["Attachment" => false]);
 	}
 
-	// file pdf download
 	protected function dompdfFile($viewPathArg = null)
 	{		
-		$html = $this->page($viewPathArg);
-			
-		// instantiate and use the dompdf class
-		$dompdf = new \Dompdf\Dompdf();
-		$dompdf->load_html($html);
-		$dompdf->set_paper($this->paperSize??'A4', $this->pageOrientation??'Portrait');
-		
-		$options = $dompdf->getOptions();
-		$options->setIsRemoteEnabled(true);
-		$options->setIsPhpEnabled(true); 
-		$dompdf->setOptions($options);  
-
-		$dompdf->render();
-
-		$dompdf = $this->dompdfInjectPageCount($dompdf);
-
-		$fileName = $this->fileName?$this->fileName:BANTINGAN_ACTION_NAME;
-
-		$dompdf->stream($fileName.".pdf", array("Attachment" => true));
+		[$dompdf, $fileName] = $this->generatePdf($viewPathArg);
+		$dompdf->stream($fileName.".pdf", ["Attachment" => true]);
 	}
 
-	/**
-	 * Replace a predefined placeholder DOMPDF_PAGE_COUNT_PLACEHOLDER with the total page count in the whole PDF document
-	 *
-	 * @param Dompdf $dompdf
-	 */
 	protected function dompdfInjectPageCount(\Dompdf\Dompdf $dompdf)
 	{
 	    /** @var CPDF $canvas */
@@ -180,7 +156,6 @@ class Controller
 	    return $dompdf;			
 	}
 
-	// standard Bantingan Json format
 	protected function jsonResponse($status, $message, $data, $option=null)
 	{
 		header('Content-Type: application/json');
@@ -194,14 +169,12 @@ class Controller
 			echo json_encode($dataJson, $option);		
 		} else {
 			echo json_encode($dataJson);		
-		}		
+		}
 	}
 
-
-	// file xls download
 	protected function xlsFile($viewPathArg = null)
 	{
-		$fileName = $this->fileName?$this->fileName:BANTINGAN_ACTION_NAME;
+		$fileName = $this->fileName ?? BANTINGAN_ACTION_NAME;
 
 		$html = $this->page($viewPathArg);
 		$reader = new \PhpOffice\PhpSpreadsheet\Reader\Html();
@@ -213,9 +186,9 @@ class Controller
 		header('Content-Disposition: attachment; filename="'.$fileName.'.xlsx"');
 		header('Cache-Control: max-age=0');
 		$writer->save("php://output");
+		exit;
 	}
 
-	// redirect to other action
 	protected function redirectToAction($actionName, $controllerName=null, $objectParameter=null)
 	{
 		$found = false;
@@ -271,9 +244,9 @@ class Controller
 	protected function redirectToURL($url)
 	{
 		header("Location: ".$url); 
+		exit;
 	}
 
-	// return as  json
 	protected function json($data, $option = 0)
 	{
 		header('Content-Type: application/json');
@@ -292,7 +265,7 @@ class Controller
 	{
 		$file = fopen('php://output', 'w');
 		
-		if ($withheader) {
+		if ($withheader && !empty($data) && isset($data[0])) {
 			$keys = array_keys($data[0]);
 			fputcsv($file, $keys);
 		}
