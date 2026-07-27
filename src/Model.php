@@ -185,8 +185,10 @@ class Model extends \RedBeanPHP\SimpleModel
                 }
                 $keystring = implode(" and ", $keys);
                 $redbeans = $this->find($keystring, $values, $tablename);                  
+                $redbeans = $this->find($keystring, $values, $tablename);                  
             }       
             if ($redbeans == null) {
+                $redbeans = $this->create($tablename);
                 $redbeans = $this->create($tablename);
             }
             return $redbeans;                

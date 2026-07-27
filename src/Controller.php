@@ -34,6 +34,8 @@ class Controller
 
 	public $smartyPlugin = [];
 
+	public $smartyPlugin = [];
+
 	public function __construct()
 	{
 		if (!isset($this->viewBag)) {
@@ -189,12 +191,47 @@ class Controller
 
 	protected function redirectToAction($actionName, $controllerName=null, $objectParameter=null)
 	{
-		$namespacepath = "";
-		if ($this->namespace != "") {
-			$namespacepath = strtolower($this->namespace)."/";
+		$found = false;
+		$pattern = '/(?:^\.?\.?\/)?([a-zA-Z0-9_]+)(?:\/)?$/';
+		
+		if (isset($controllerName) && !empty($controllerName) && !is_null($controllerName)) {			
+			preg_match($pattern, $controllerName, $matches);
+			if (!empty($matches)) {
+				$controllerName = $matches[1];
+
+				if (ROUTE_SETTINGS != null && count(ROUTE_SETTINGS) > 0)  {
+					$newPattern = '/\/' . preg_quote($controllerName, '/') . '\/?$/'; 
+
+					$result = [];
+
+					foreach (ROUTE_SETTINGS as $key => $value) {
+						if (preg_match($newPattern, $value['path'])) {
+							$result[] = $value;
+							break;
+						}
+					}
+
+					if (count($result) > 0) { 
+						$found = true;
+						$route = $result[0];
+						if (isset($route["namespace"]) && !empty($route["namespace"])) {
+							$namespacepath = $route["namespace"];
+						}
+					}
+				}
+			}
 		}
+		
+		if (!$found) {
+			$namespacepath = "";
+			if ($this->namespace != "") {
+				$namespacepath = strtolower($this->namespace)."/";
+			}
+		}
+
 		$newUrl =  $this->baseUrl()."/".$namespacepath.BANTINGAN_CONTROLLER_NAME."/".$actionName;
 		if (isset($controllerName)) {
+			// override controller name if exists in parameter
 			$newUrl =  $this->baseUrl()."/".$namespacepath.$controllerName."/".$actionName;
 			if (isset($objectParameter)) {
 				$newUrl =  $this->baseUrl()."/".$namespacepath.$controllerName."/".$actionName."/".$objectParameter;
@@ -246,13 +283,12 @@ class Controller
 		header('Content-Type: text/csv');
 		header('Content-Disposition: attachment; filename="'.$filename.'.csv"');
 		
-		$this->csvView($data, $withheader, $delimiter, $enclosure);
-		exit;
+		return $this->CSVView($data, $withheader, $delimiter, $enclosure);
 	}
 
 	private function registerPlugin($smarty)
 	{		
-		if (count($this->smartyPlugin) > 0) {
+		if (count($this->smartyPlugin)>0) {
 			foreach($this->smartyPlugin as $plugin) {
 				$smarty->registerPlugin($plugin->modifier, $plugin->name, $plugin->name);
 			}

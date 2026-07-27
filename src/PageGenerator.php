@@ -32,6 +32,15 @@ class PageGenerator
 	{
 		$this->viewBag = new \StdClass();
 	}
+	
+	public function getSmarty()
+	{
+		if ($this->smarty == null) {
+			$this->smarty = new Smarty;
+		}
+
+		return $this->smarty;
+	}
 
 	public function getSmarty() 
 	{
