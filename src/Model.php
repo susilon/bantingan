@@ -63,8 +63,7 @@ class Model extends \RedBeanPHP\SimpleModel
     public function __call($method, $arguments) {
         if (method_exists($this, $method)) {
             $this->setConnection();
-            $reflection = new \ReflectionMethod($this, $method);
-            $reflection->setAccessible(true);
+            $reflection = new \ReflectionMethod($this, $method);            
             return $reflection->invokeArgs($this, $arguments);
         }
         return null;

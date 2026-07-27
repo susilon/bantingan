@@ -42,14 +42,6 @@ class PageGenerator
 		return $this->smarty;
 	}
 
-	public function getSmarty() 
-	{
-		if ($this->smarty === null) {
-			$this->smarty = new Smarty();
-		}
-		return $this->smarty;
-	}
-
 	public function create($viewPathArg)
 	{				
 		if ($viewPathArg === null) {
