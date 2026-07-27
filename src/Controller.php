@@ -34,8 +34,6 @@ class Controller
 
 	public $smartyPlugin = [];
 
-	public $smartyPlugin = [];
-
 	public function __construct()
 	{
 		if (!isset($this->viewBag)) {

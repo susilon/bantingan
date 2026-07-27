@@ -157,7 +157,6 @@ sample route.config
 			$routes->addPrefix(APPLICATION_SETTINGS["BaseUrl"]);
 		}		
 		$context = new RequestContext();
-		$context->setBasePath('/');
 		$matcher = new UrlMatcher($routes, $context);
 		$path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 
