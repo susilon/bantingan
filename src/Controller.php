@@ -190,15 +190,21 @@ class Controller
 	protected function redirectToAction($actionName, $controllerName=null, $objectParameter=null)
 	{
 		$found = false;
-		$pattern = '/(?:^\.?\.?\/)?([a-zA-Z0-9_]+)(?:\/)?$/';
-		
-		if (isset($controllerName) && !empty($controllerName) && !is_null($controllerName)) {			
-			preg_match($pattern, $controllerName, $matches);
-			if (!empty($matches)) {
-				$controllerName = $matches[1];
+		$namespacepath = "";
+		$resolvedControllerName = null;
+
+		if (isset($controllerName) && !empty($controllerName) && !is_null($controllerName)) {
+			$trimmedControllerName = trim($controllerName, '/');
+			$controllerPathSegments = array_values(array_filter(explode('/', $trimmedControllerName), function ($segment) {
+				return $segment !== '';
+			}));
+
+			if (!empty($controllerPathSegments)) {
+				$resolvedControllerName = implode('/', $controllerPathSegments);
+				$controllerNameForRoute = end($controllerPathSegments);
 
 				if (ROUTE_SETTINGS != null && count(ROUTE_SETTINGS) > 0)  {
-					$newPattern = '/\/' . preg_quote($controllerName, '/') . '\/?$/'; 
+					$newPattern = '/\/' . preg_quote($controllerNameForRoute, '/') . '\/?$/'; 
 
 					$result = [];
 
@@ -213,7 +219,7 @@ class Controller
 						$found = true;
 						$route = $result[0];
 						if (isset($route["namespace"]) && !empty($route["namespace"])) {
-							$namespacepath = $route["namespace"];
+							$namespacepath = trim($route["namespace"], '/');
 						}
 					}
 				}
@@ -221,18 +227,21 @@ class Controller
 		}
 		
 		if (!$found) {
-			$namespacepath = "";
-			if ($this->namespace != "") {
-				$namespacepath = strtolower($this->namespace)."/";
+			if ($this->namespace != "" && $controllerName===null) {
+				$namespacepath = trim(strtolower($this->namespace), '/');
 			}
+		}
+
+		if (!empty($namespacepath)) {
+			$namespacepath .= '/';
 		}
 
 		$newUrl =  $this->baseUrl()."/".$namespacepath.BANTINGAN_CONTROLLER_NAME."/".$actionName;
 		if (isset($controllerName)) {
 			// override controller name if exists in parameter
-			$newUrl =  $this->baseUrl()."/".$namespacepath.$controllerName."/".$actionName;
+			$newUrl =  $this->baseUrl()."/".$namespacepath.$resolvedControllerName."/".$actionName;
 			if (isset($objectParameter)) {
-				$newUrl =  $this->baseUrl()."/".$namespacepath.$controllerName."/".$actionName."/".$objectParameter;
+				$newUrl =  $this->baseUrl()."/".$namespacepath.$resolvedControllerName."/".$actionName."/".$objectParameter;
 			}
 		}
 		header("Location: ".$newUrl);
