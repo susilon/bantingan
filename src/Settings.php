@@ -1,10 +1,11 @@
 <?php
+declare(strict_types=1);
 namespace Bantingan;
 
 /*		
     This is the configuration loader
 
-    Bantingan Framework v3
+    Bantingan Framework v4
     Copyright (C) 2023 by Susilo Nurcahyo
     susilonurcahyo@gmail.com
 
@@ -26,103 +27,163 @@ use Symfony\Component\Yaml\Yaml;
 use Symfony\Component\Yaml\Exception\ParseException;
 
 class Settings
-{   
+{
+    private const ENV_PREFIX = 'BANTINGAN4_';
+
+    /**
+     * Previous major prefix, still honoured as a fallback so existing
+     * deployments overriding config via `BANTINGAN3_*` keep working.
+     */
+    private const ENV_PREFIX_LEGACY = 'BANTINGAN3_';
+
+    /**
+     * Whitelist for `?l=` language override. Prevents local file inclusion
+     * via directory traversal (e.g. `?l=../../../../etc/passwd`).
+     */
+    private const LANGUAGE_PATTERN = '/^[A-Za-z]{2}(?:-[A-Za-z]{2})?$/';
+
     // ENV reader helper
-    private static function envVariableMapping($oldvalue, $newvalue) {
-        if (is_array($oldvalue)) {
-            foreach ($oldvalue as $key => $value) {
-                $oldvalue[$key] = envVariableMapping($value, $newvalue[$key]??$value);
-            }	
-        } else {
-            $oldvalue = $newvalue;
+    private static function envVariableMapping(mixed $oldvalue, mixed $newvalue): mixed
+    {
+        if (is_array($oldvalue) || is_array($newvalue)) {
+            $merged = is_array($oldvalue) ? $oldvalue : [];
+            if (!is_array($newvalue)) {
+                return $merged;
+            }
+            foreach ($newvalue as $key => $value) {
+                $merged[$key] = self::envVariableMapping($merged[$key] ?? null, $value);
+            }
+            return $merged;
         }
-        
-        return $oldvalue;
+
+        return $newvalue;
     }
 
-    private static function configFromEnv($key, $config) {		
-        $newconfig = getenv("BANTINGAN3_".strtoupper($key));
-        if ($newconfig != false) {
-            $newconfig = json_decode($newconfig, true);
-            foreach ($newconfig as $key => $newvalue) {
-                $config[$key] = Settings::envVariableMapping($config[$key]??null, $newvalue??$config[$key]??null);
-            }				
-        } 
-        
+    private static function configFromEnv(string $key, mixed $config): mixed
+    {
+        // v4 prefix wins; v3 prefix is a backward-compatibility fallback.
+        $newconfig = getenv(self::ENV_PREFIX . strtoupper($key));
+        if ($newconfig === false || $newconfig === '') {
+            $newconfig = getenv(self::ENV_PREFIX_LEGACY . strtoupper($key));
+        }
+        if ($newconfig === false || $newconfig === '') {
+            return $config;
+        }
+        try {
+            $decoded = json_decode($newconfig, true, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            // Ignore malformed env overrides instead of crashing the boot.
+            return $config;
+        }
+        if (!is_array($decoded) || !is_array($config)) {
+            return $config;
+        }
+        foreach ($decoded as $key => $newvalue) {
+            $config[$key] = self::envVariableMapping($config[$key] ?? null, $newvalue);
+        }
+
         return $config;
     }
 
-    public static function LoadFromPath($basepath, $configfile) {
+    public static function LoadFromPath(string $basepath, string $configfile): void
+    {
         // load configuration
         try {
-            define("APPLICATION_BASEPATH", $basepath);
-            $configfile = $basepath."/".$configfile;
+            if (!defined('APPLICATION_BASEPATH')) {
+                define('APPLICATION_BASEPATH', $basepath);
+            }
+            $configfile = $basepath . '/' . $configfile;
             $path = pathinfo($configfile);
             $webconfigfile = @file_get_contents($configfile);
-            if ($webconfigfile === FALSE) {
-                exit("Configuration File Not Found");
-            } else {
-                $webconfig = Yaml::parse($webconfigfile);
+            if ($webconfigfile === false) {
+                throw new \RuntimeException('Configuration File Not Found: ' . $configfile);
             }
+            $webconfig = Yaml::parse($webconfigfile);
 
-            if (!isset($webconfig)) {
-                exit("Configuration File Error");
+            if (!isset($webconfig) || !is_array($webconfig)) {
+                throw new \RuntimeException('Configuration File Error: ' . $configfile);
             }
 
             foreach ($webconfig as $key => $settings) {
-                if ($key == 'load_settings' ) {
+                if ($key == 'load_settings') {
+                    if (!is_array($settings)) {
+                        throw new \RuntimeException('Invalid load_settings section in ' . $configfile);
+                    }
                     foreach ($settings as $settingsname => $settingsfile) {
-                        $settingscontent = @file_get_contents($path['dirname']."/".$settingsfile);	
-                        if ($settingscontent === FALSE) {
-                            exit("Additional Configuration File Not Found: ".$settingsfile);
+                        $settingscontent = @file_get_contents($path['dirname'] . '/' . $settingsfile);
+                        if ($settingscontent === false) {
+                            throw new \RuntimeException('Additional Configuration File Not Found: ' . $settingsfile);
                         }
-                        $settingsvalue = null;
                         $settingsvalue = Yaml::parse($settingscontent);
+                        if (!is_array($settingsvalue)) {
+                            $settingsvalue = [];
+                        }
                         // read from environment variables
-                        $settingsvalue = Settings::configFromEnv($settingsname, $settingsvalue);
-                        // or read from files				
-                        define(strtoupper($settingsname), $settingsvalue); 
-                    }	
-                } else {			
+                        $settingsvalue = self::configFromEnv((string) $settingsname, $settingsvalue);
+                        // or read from files
+                        if (!defined(strtoupper((string) $settingsname))) {
+                            define(strtoupper((string) $settingsname), $settingsvalue);
+                        }
+                    }
+                } else {
                     // read from environment variables
-                    $settings = Settings::configFromEnv($key, $settings);			
-                    define(strtoupper($key), $settings);
+                    $settings = self::configFromEnv((string) $key, $settings);
+                    if (!defined(strtoupper((string) $key))) {
+                        define(strtoupper((string) $key), $settings);
+                    }
                 }
-            }		
-        } catch (ParseException $exception) {    
-            exit('Unable to parse the config file: '.$exception->getMessage());
+            }
+        } catch (ParseException $exception) {
+            throw new \RuntimeException('Unable to parse the config file: ' . $exception->getMessage(), 0, $exception);
         }
 
-        // load default language
-        $defaultlanguage = APPLICATION_SETTINGS["Language"]??null;        
-        if (isset($_GET["l"])) {	
-            $defaultlanguage = $_GET["l"];	// override language from querystring l
+        // load default language (whitelisted to prevent local file inclusion)
+        $appSettings = defined('APPLICATION_SETTINGS') && is_array(APPLICATION_SETTINGS)
+            ? APPLICATION_SETTINGS
+            : [];
+        $defaultlanguage = $appSettings['Language'] ?? null;
+        if (isset($_GET['l']) && is_string($_GET['l'])
+            && preg_match(self::LANGUAGE_PATTERN, $_GET['l']) === 1) {
+            $defaultlanguage = $_GET['l']; // override language from querystring l
         }
-        if ($defaultlanguage != null) {
-            if(file_exists($path['dirname']."/language/".$defaultlanguage.'.php')) {	 
-                // load language file	
-                require $path['dirname']."/language/".$defaultlanguage.'.php';
-            } else {
-                // back to default
-                require $path['dirname']."/language/".APPLICATION_SETTINGS["Language"].'.php';
+        if (is_string($defaultlanguage)
+            && preg_match(self::LANGUAGE_PATTERN, $defaultlanguage) === 1) {
+            $langFile = $path['dirname'] . '/language/' . basename($defaultlanguage) . '.php';
+            if (is_file($langFile)) {
+                require $langFile;
             }
         }
-        
-        // set session gc
-        ini_set('session.gc_maxlifetime', strtotime("+1 day") - time());
 
-        // autoloader
-        $loader = new Psr4AutoloaderClass;
+        // set session gc (1 day)
+        ini_set('session.gc_maxlifetime', '86400');
+
+        // autoloader for application Controllers / Models / Modules
+        $loader = new Psr4AutoloaderClass();
         $loader->register();
-        
-        $controllerPath = explode("/", APPLICATION_SETTINGS["Controllers"]);                
-        define("CONTROLLER_NAMESPACE", end($controllerPath));
-        $loader->addNamespace(ucfirst(CONTROLLER_NAMESPACE), APPLICATION_BASEPATH .'/'.APPLICATION_SETTINGS["Controllers"]);
-        $modelPath = explode("/", APPLICATION_SETTINGS["Models"]);                
-        define("MODEL_NAMESPACE", end($modelPath));
-        $loader->addNamespace(ucfirst(MODEL_NAMESPACE), APPLICATION_BASEPATH .'/'.APPLICATION_SETTINGS["Models"]);
-        $modulPath = explode("/", APPLICATION_SETTINGS["Module"]);                
-        define("MODUL_NAMESPACE", end($modulPath));
-        $loader->addNamespace(ucfirst(MODUL_NAMESPACE), APPLICATION_BASEPATH .'/'.APPLICATION_SETTINGS["Module"]);
+
+        $controllers = $appSettings['Controllers'] ?? null;
+        if (is_string($controllers) && $controllers !== '') {
+            $controllerPath = explode('/', $controllers);
+            if (!defined('CONTROLLER_NAMESPACE')) {
+                define('CONTROLLER_NAMESPACE', end($controllerPath));
+            }
+            $loader->addNamespace(ucfirst((string) CONTROLLER_NAMESPACE), APPLICATION_BASEPATH . '/' . $controllers);
+        }
+        $models = $appSettings['Models'] ?? null;
+        if (is_string($models) && $models !== '') {
+            $modelPath = explode('/', $models);
+            if (!defined('MODEL_NAMESPACE')) {
+                define('MODEL_NAMESPACE', end($modelPath));
+            }
+            $loader->addNamespace(ucfirst((string) MODEL_NAMESPACE), APPLICATION_BASEPATH . '/' . $models);
+        }
+        $modules = $appSettings['Module'] ?? null;
+        if (is_string($modules) && $modules !== '') {
+            $modulPath = explode('/', $modules);
+            if (!defined('MODUL_NAMESPACE')) {
+                define('MODUL_NAMESPACE', end($modulPath));
+            }
+            $loader->addNamespace(ucfirst((string) MODUL_NAMESPACE), APPLICATION_BASEPATH . '/' . $modules);
+        }
     }
 }

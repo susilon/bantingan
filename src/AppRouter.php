@@ -1,9 +1,10 @@
 <?php
+declare(strict_types=1);
 namespace Bantingan;
 /*		
     This is the application routing handler
 
-    Bantingan Framework v3
+    Bantingan Framework v4
     Copyright (C) 2023 by Susilo Nurcahyo
     susilonurcahyo@gmail.com
 
@@ -20,31 +21,22 @@ use Symfony\Component\Routing\Route;
 
 class AppRouter
 {
-	public function RouterStart()
-	{	
-		$routes = new RouteCollection();	
+    /**
+     * Allowed characters for {controller} / {action} placeholders.
+     * Blocks directory traversal (`../`), slashes and null bytes coming
+     * from the URL before they reach the dispatcher.
+     */
+    private const NAME_PATTERN = '[A-Za-z0-9_]+';
 
-// route sample, but please check route.config file first in config folder
-/*		
-		$route = new Route('/test/{month}', // path
-		    array('_controller' => 'showArchive'), // default values
-		    //array('month' => '[0-9]{4}-[0-9]{2}', 'subdomain' => 'www|m'), // requirements
-		    array('month'=>".*"), // requirements
-		    array(), // options
-		    'localhost', // host
-		    array(), // schemes
-		    array() // methods
-		);
+    /**
+     * @return array{controller: string, action: string, parameters: list<string>, namespace?: string}
+     */
+    public function RouterStart(): array
+    {
+        $routes = new RouteCollection();
 
-		
-		$routes->add('route_name', $route);
-		$routes->add('blog_list', new Route('/test', array(
-		    '_controller' => [BlogController::class, 'list']
-		)));
-*/
 /*
-
-sample route.config 
+sample route.config
   "api": {
     "path": "/api",
     "controller": "webservice"
@@ -60,109 +52,139 @@ sample route.config
     "action": "logout"
   },
   "editgroupwildcard": { // just a name
-    "path": "/register", // the path 
+    "path": "/register", // the path
     "controller": "usermanagement", // the controller will handle
-    "action": "groupform",  // the action will handle  
+    "action": "groupform",  // the action will handle
     "wildcard" : true // to enable standard REST parameter
   },
 
   "wparameter": {
     "path": "/aboutus",
-    "controller": "home", 
+    "controller": "home",
     "action": "aboutus",
     "parameter": ["en"] // to fix the parameter
   },
-  
 */
-  		// Route Configuration
-	if (ROUTE_SETTINGS != null && count(ROUTE_SETTINGS) > 0) {
-		foreach (ROUTE_SETTINGS as $key => $routevalue) {    		
-			if (isset($routevalue["path"])) {
-				$path = $routevalue["path"];
-				$namespace = $routevalue["namespace"]??"";
-				
-				$controller = "home";
-				if (isset($routevalue["controller"])) {
-					// path with predefined action
-					$controller = $routevalue["controller"]; // set predefined action
-				} else {
-					$path .= "/{controller}"; // any action by url
-				}
+        // Route Configuration
+        $routeSettings = defined('ROUTE_SETTINGS') && is_array(ROUTE_SETTINGS) ? ROUTE_SETTINGS : [];
+        if (count($routeSettings) > 0) {
+            foreach ($routeSettings as $key => $routevalue) {
+                if (!is_array($routevalue) || !isset($routevalue['path']) || !is_string($routevalue['path'])) {
+                    continue;
+                }
+                $path = $routevalue['path'];
+                $namespace = isset($routevalue['namespace']) && is_string($routevalue['namespace'])
+                    ? $routevalue['namespace']
+                    : '';
 
-				$action = "index";
-				if (isset($routevalue["action"])) {
-					// path with predefined action
-					$action = $routevalue["action"]; // set predefined action
-				} else {
-					$path .= "/{action}"; // any action by url
-				}
+                $controller = 'home';
+                if (isset($routevalue['controller'])) {
+                    // path with predefined controller
+                    $controller = (string) $routevalue['controller']; // set predefined controller
+                } else {
+                    $path .= '/{controller}'; // any controller by url
+                }
 
-				$parameters = null;
-				if (isset($routevalue["parameter"])) {
-					// path with predefined parameter
-					if (!isset($routevalue["action"])) {
-						exit('Action parameter not set at route '.$key);
-					}
-					$parameters = implode("/", $routevalue["parameter"]);					
-				} else {
-					if (isset($routevalue["wildcard"]) && $routevalue["wildcard"] == true) {
-						// enable wildcard parameters
-						$path .= "/{parameters}";
-					}
-				}
+                $action = 'index';
+                if (isset($routevalue['action'])) {
+                    // path with predefined action
+                    $action = (string) $routevalue['action']; // set predefined action
+                } else {
+                    $path .= '/{action}'; // any action by url
+                }
 
-				$routes->add($key, new Route($path,// path with any parameter
-					array('namespace' => $namespace,'controller' => $controller, 'action' => $action, 'parameters' => $parameters),
-					array('parameters'=>'.*') // requirements
-				));
+                $parameters = null;
+                if (isset($routevalue['parameter'])) {
+                    // path with predefined parameter
+                    if (!isset($routevalue['action'])) {
+                        throw new \InvalidArgumentException('Action parameter not set at route ' . $key);
+                    }
+                    $fixed = is_array($routevalue['parameter']) ? $routevalue['parameter'] : [$routevalue['parameter']];
+                    $parameters = implode('/', array_map('strval', $fixed));
+                } else {
+                    if (isset($routevalue['wildcard']) && $routevalue['wildcard'] == true) {
+                        // enable wildcard parameters
+                        $path .= '/{parameters}';
+                    }
+                }
 
-				if ($namespace != "") {
-					$routes->add($key."_base", new Route("/".strtolower($namespace)."/",
-						array('namespace' => $namespace,'controller' => $controller, 'action' => $action, 'parameters' => $parameters)
-					));
+                $requirements = [
+                    'controller' => self::NAME_PATTERN,
+                    'action' => self::NAME_PATTERN,
+                    'parameters' => '.*',
+                ];
 
-					$routes->add($key."_method", new Route("/".strtolower($namespace)."/{controller}/",
-						array('namespace' => $namespace,'controller' => $controller, 'action' => $action, 'parameters' => $parameters)
-					));
-				}
+                $routes->add((string) $key, new Route(
+                    $path, // path with any parameter
+                    ['namespace' => $namespace, 'controller' => $controller, 'action' => $action, 'parameters' => $parameters],
+                    $requirements // requirements
+                ));
 
-				/*
-				$routes->add($key, new Route($path,// path with any parameter
-					array('controller' => $routevalue["controller"], 'action' => $action, 'parameters' => $parameters),
-					array('parameters'=>'.*') // requirements
-				));
-				*/
-			}
-		}
-	}
-		
-	
-		$routes->add('default', new Route('/{controller}/{action}/{parameters}',// path
-		    //array('controller' => 'home', 'action' => 'index', 'parameters' => null), // default values	
-				array('controller' => strtolower(APPLICATION_SETTINGS["DefaultController"]), 'action' => 'index', 'parameters' => null), // default values	
-		    array('parameters'=>'.*') // requirements
-		));
+                if ($namespace != '') {
+                    $routes->add($key . '_base', new Route(
+                        '/' . strtolower($namespace) . '/',
+                        ['namespace' => $namespace, 'controller' => $controller, 'action' => $action, 'parameters' => $parameters]
+                    ));
 
-		$routes->add('method', new Route('/{controller}/',// path
-		    //array('controller' => 'home', 'action' => 'index', 'parameters' => null) // default values		
-				array('controller' => strtolower(APPLICATION_SETTINGS["DefaultController"]), 'action' => 'index', 'parameters' => null) // default values		
-		));		
+                    $routes->add($key . '_method', new Route(
+                        '/' . strtolower($namespace) . '/{controller}/',
+                        ['namespace' => $namespace, 'controller' => $controller, 'action' => $action, 'parameters' => $parameters],
+                        ['controller' => self::NAME_PATTERN]
+                    ));
+                }
+            }
+        }
 
-		$routes->add('home', new Route('/',// path
-		    //array('controller' => 'home', 'action' => 'index', 'parameters' => null) // default values		
-				array('controller' => strtolower(APPLICATION_SETTINGS["DefaultController"]), 'action' => 'index', 'parameters' => null) // default values		
-		));
+        $appSettings = defined('APPLICATION_SETTINGS') && is_array(APPLICATION_SETTINGS)
+            ? APPLICATION_SETTINGS
+            : [];
+        $defaultController = isset($appSettings['DefaultController']) && is_string($appSettings['DefaultController'])
+            && preg_match('/^[A-Za-z0-9_]+$/', $appSettings['DefaultController']) === 1
+            ? strtolower($appSettings['DefaultController'])
+            : 'home';
 
-		if (!empty(APPLICATION_SETTINGS["BaseUrl"])) {
-			$routes->addPrefix(APPLICATION_SETTINGS["BaseUrl"]);
-		}		
-		$context = new RequestContext("/");
-		$matcher = new UrlMatcher($routes, $context);
-		$path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+        $routes->add('default', new Route(
+            '/{controller}/{action}/{parameters}', // path
+            ['controller' => $defaultController, 'action' => 'index', 'parameters' => null], // default values
+            ['controller' => self::NAME_PATTERN, 'action' => self::NAME_PATTERN, 'parameters' => '.*'] // requirements
+        ));
 
-		$route = $matcher->match($path);	
-		$route["parameters"] = explode("/", $route["parameters"]??'');	
+        $routes->add('method', new Route(
+            '/{controller}/', // path
+            ['controller' => $defaultController, 'action' => 'index', 'parameters' => null], // default values
+            ['controller' => self::NAME_PATTERN] // requirements
+        ));
 
-		return $route;
-	}
+        $routes->add('home', new Route(
+            '/', // path
+            ['controller' => $defaultController, 'action' => 'index', 'parameters' => null] // default values
+        ));
+
+        // NOTE: for high-traffic apps, dump these routes once with
+        // Symfony\Component\Routing\Generator\Dumper\PhpMatcherDumper and
+        // load the cached matcher instead of rebuilding per request.
+        if (!empty($appSettings['BaseUrl']) && is_string($appSettings['BaseUrl'])) {
+            $routes->addPrefix('/' . trim($appSettings['BaseUrl'], '/'));
+        }
+        $context = new RequestContext('');
+        $matcher = new UrlMatcher($routes, $context);
+        $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+        if (!is_string($path) || $path === '') {
+            $path = '/';
+        }
+
+        $route = $matcher->match($path);
+        $rawParameters = $route['parameters'] ?? [];
+        if (is_array($rawParameters)) {
+            $list = array_values($rawParameters);
+        } elseif ($rawParameters === null || $rawParameters === '') {
+            $list = [];
+        } else {
+            $list = explode('/', (string) $rawParameters);
+        }
+        // Drop empty segments so `/a/b//` and "no parameter" both yield [].
+        $route['parameters'] = array_values(array_filter($list, static fn($p): bool => $p !== '' && $p !== null));
+
+        return $route;
+    }
 }

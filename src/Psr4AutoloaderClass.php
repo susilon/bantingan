@@ -1,4 +1,5 @@
 <?php
+declare(strict_types=1);
 namespace Bantingan;
 /*
 * This is example from http://www.php-fig.org/psr/psr-4/examples/
@@ -54,9 +55,9 @@ class Psr4AutoloaderClass
      * An associative array where the key is a namespace prefix and the value
      * is an array of base directories for classes in that namespace.
      *
-     * @var array
+     * @var array<string, list<string>>
      */
-    protected $prefixes = array();
+    protected array $prefixes = [];
 
     /**
      * Register loader with SPL autoloader stack.
@@ -64,8 +65,8 @@ class Psr4AutoloaderClass
      * @return void
      */
     public function register()
-    {        
-        spl_autoload_register(array($this, 'loadClass'));
+    {
+        spl_autoload_register([$this, 'loadClass']);
     }
 
     /**
@@ -79,7 +80,7 @@ class Psr4AutoloaderClass
      * than last.
      * @return void
      */
-    public function addNamespace($prefix, $base_dir, $prepend = false)
+    public function addNamespace(string $prefix, string $base_dir, bool $prepend = false)
     {
         // normalize namespace prefix
         $prefix = trim($prefix, '\\') . '\\';
@@ -89,7 +90,7 @@ class Psr4AutoloaderClass
 
         // initialize the namespace prefix array
         if (isset($this->prefixes[$prefix]) === false) {
-            $this->prefixes[$prefix] = array();
+            $this->prefixes[$prefix] = [];
         }
 
         // retain the base directory for the namespace prefix
@@ -107,7 +108,7 @@ class Psr4AutoloaderClass
      * @return mixed The mapped file name on success, or boolean false on
      * failure.
      */
-    public function loadClass($class)
+    public function loadClass(string $class)
     {
         // the current namespace prefix
         $prefix = $class;
@@ -130,7 +131,7 @@ class Psr4AutoloaderClass
 
             // remove the trailing namespace separator for the next iteration
             // of strrpos()
-            $prefix = rtrim($prefix, '\\');   
+            $prefix = rtrim($prefix, '\\');
         }
 
         // never found a mapped file
@@ -145,7 +146,7 @@ class Psr4AutoloaderClass
      * @return mixed Boolean false if no mapped file can be loaded, or the
      * name of the mapped file that was loaded.
      */
-    protected function loadMappedFile($prefix, $relative_class)
+    protected function loadMappedFile(string $prefix, string $relative_class)
     {
         // are there any base directories for this namespace prefix?
         if (isset($this->prefixes[$prefix]) === false) {
@@ -179,9 +180,9 @@ class Psr4AutoloaderClass
      * @param string $file The file to require.
      * @return bool True if the file exists, false if not.
      */
-    protected function requireFile($file)
-    {        
-        if (file_exists($file)) {
+    protected function requireFile(string $file)
+    {
+        if (is_file($file)) {
             require $file;
             return true;
         }
