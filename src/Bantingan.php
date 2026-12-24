@@ -21,6 +21,7 @@ namespace Bantingan;
 	Thank you for your support!
 */
 use Bantingan\AppRouter;
+use Bantingan\FastRouter;
 use Bantingan\Model;
 use Bantingan\PageGenerator;
 
@@ -54,7 +55,16 @@ class Bantingan
         try {
             $this->startSecureSession();
 
-            $routeConfig = new AppRouter();
+            $appSettings = defined('APPLICATION_SETTINGS') && is_array(APPLICATION_SETTINGS)
+                ? APPLICATION_SETTINGS
+                : [];
+            if (!empty($appSettings['FastRoute'])) {
+                // opt-in FastRoute dispatcher (requires nikic/fast-route)
+                $routeConfig = new FastRouter();
+            } else {
+                // default Symfony-based router
+                $routeConfig = new AppRouter();
+            }
             $this->route = $routeConfig->RouterStart();
             $this->Start($this->route);
         } catch (\Throwable $err) {

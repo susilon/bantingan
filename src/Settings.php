@@ -154,8 +154,16 @@ class Settings
             }
         }
 
-        // set session gc (1 day)
-        ini_set('session.gc_maxlifetime', '86400');
+        // set session gc (1 day by default, overridable via env)
+        $gcMaxLifetime = getenv(self::ENV_PREFIX . 'SESSION_GC_MAXLIFETIME');
+        if ($gcMaxLifetime === false || $gcMaxLifetime === '') {
+            $gcMaxLifetime = getenv(self::ENV_PREFIX_LEGACY . 'SESSION_GC_MAXLIFETIME');
+        }
+        if ($gcMaxLifetime === false || $gcMaxLifetime === ''
+            || !ctype_digit((string) $gcMaxLifetime) || (int) $gcMaxLifetime <= 0) {
+            $gcMaxLifetime = '86400';
+        }
+        ini_set('session.gc_maxlifetime', (string) $gcMaxLifetime);
 
         // autoloader for application Controllers / Models / Modules
         $loader = new Psr4AutoloaderClass();
