@@ -81,6 +81,10 @@ project/
 │   ├── index.php
 │   └── css/
 ├── templates_c/
+├── Caddyfile
+├── Dockerfile
+├── docker-compose.yml
+├── .env.example
 ├── tmp/                  # local temporary files; git-ignored
 ├── composer.json
 └── README.md
@@ -107,6 +111,11 @@ directory for project files.
   root set to `public/`. For Apache, provide a front-controller rewrite rule
   only when needed; never expose configuration, source, or `vendor/` as the
   document root.
+- During app initiation, create `Caddyfile`, `Dockerfile`,
+  `docker-compose.yml`, and `.env.example` if each one is missing. Inspect
+  existing files and preserve them; never replace user-maintained deployment
+  configuration without explicit approval. Adapt the examples below to the
+  confirmed PHP version, database, and required PHP extensions.
 - Provide a README with the install, configuration, and run steps that match
   the generated project.
 
@@ -129,7 +138,125 @@ directory for project files.
 - Avoid adding sample business models, authentication, migrations, or a
   database-dependent home page unless the user requested them.
 
-## 6. Protect local and generated files
+## 6. Provide Caddy and Docker starter files
+
+Use FrankenPHP with Caddy as the default container setup unless the user
+specified another runtime. These are starter examples, not mandatory
+overwrites: create missing files, adjust the examples to the app, and preserve
+existing files. Include a MariaDB service only when the app uses a MySQL-
+compatible database. Pin image versions deliberately for production.
+
+`Caddyfile` serves only the public directory and passes PHP requests to
+FrankenPHP:
+
+```caddyfile
+{
+    frankenphp
+}
+
+:80 {
+    root * /app/public
+    encode zstd br gzip
+    php_server
+}
+```
+
+`Dockerfile` should use the confirmed PHP version, install only the PHP
+extensions the framework/app needs, install dependencies from the committed
+Composer lock file, and run the web server in the foreground. For example:
+
+```dockerfile
+ARG PHP_VERSION=8.5
+FROM dunglas/frankenphp:1-php${PHP_VERSION}
+
+WORKDIR /app
+RUN install-php-extensions pdo_mysql
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader
+
+COPY . .
+RUN mkdir -p /app/tmp /app/templates_c \
+    && chown -R www-data:www-data /app
+
+COPY Caddyfile /etc/caddy/Caddyfile
+EXPOSE 80
+CMD ["frankenphp", "run", "--config", "/etc/caddy/Caddyfile"]
+```
+
+Generate and commit `composer.lock` with Composer before building this image.
+Adapt installed PHP extensions to the actual dependency/runtime requirements;
+omit `pdo_mysql` when the selected database does not use it. Avoid running
+`composer update` in the Docker build because that can silently change the
+locked dependency set.
+
+For a MySQL/MariaDB app, `docker-compose.yml` can define the app and database
+services. Keep database passwords out of this file; Compose reads them from
+the developer's untracked `.env` file:
+
+```yaml
+services:
+  app:
+    build:
+      context: .
+      args:
+        PHP_VERSION: ${PHP_VERSION:-8.5}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:80"
+    environment:
+      BANTINGAN3_DATABASE_SETTINGS: >-
+        {"default":{"type":"mysql","server":"db","database":"${DB_NAME:?Set DB_NAME in .env}","user":"${DB_USER:?Set DB_USER in .env}","password":"${DB_PASSWORD:?Set DB_PASSWORD in .env}"}}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: ${DB_NAME:?Set DB_NAME in .env}
+      MARIADB_USER: ${DB_USER:?Set DB_USER in .env}
+      MARIADB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD in .env}
+    volumes:
+      - database_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  database_data:
+```
+
+Adjust the connection settings environment variable to match the connection
+names and settings loaded by the app. If the project has multiple Bantingan
+database connections, configure each one. For apps without a database, omit the
+database service and connection overrides instead of adding unused services.
+Use a `.dockerignore` when appropriate so local secrets, generated dependencies,
+and temporary files are not copied into the image.
+
+Add a committed `.env.example` containing placeholder values only. For the
+example Compose configuration above:
+
+```dotenv
+PHP_VERSION=8.5
+APP_PORT=8080
+DB_NAME=app
+DB_USER=app
+DB_PASSWORD=replace-with-a-local-password
+DB_ROOT_PASSWORD=replace-with-a-different-local-password
+```
+
+Tell developers to copy `.env.example` to `.env` and replace the example
+passwords before starting Compose. Never commit `.env` or use example
+credentials in production; use the deployment platform's secret mechanism
+instead.
+
+## 7. Protect local and generated files
 
 Add or update `.gitignore` so generated dependencies and local-only temporary
 files are excluded, at minimum:
@@ -137,13 +264,14 @@ files are excluded, at minimum:
 ```gitignore
 /vendor/
 /tmp/
+/.env
 ```
 
 Also ignore generated Smarty compilation output while retaining a placeholder
 if the repository needs the directory present. Do not add generated packages,
 secrets, local database dumps, or temporary downloads to the project.
 
-## 7. Validate and report
+## 8. Validate and report
 
 - Validate `composer.json` with Composer when available, and run `composer
   install` when the environment permits. Do not claim dependencies were
@@ -151,6 +279,10 @@ secrets, local database dumps, or temporary downloads to the project.
 - Lint all generated PHP files with `php -l`; validate YAML and check that
   configured paths, controller names, route resolution, view paths, and
   Composer namespaces agree.
+- When Docker is available, validate the Compose configuration (for example,
+  `docker compose config`) and build the image if dependencies and network
+  access are available. Confirm that `.env.example` has only placeholders and
+  that `.env` is ignored.
 - Run the smallest relevant check available. If validation cannot run, report
   the exact blocker and a command the user can run; do not silently skip it.
 - Finish with a concise summary of the scaffold, the confirmed assumptions,
