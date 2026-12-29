@@ -6,7 +6,7 @@ namespace Bantingan;
 
     Bantingan Framework v4
     Copyright (C) 2023 by Susilo Nurcahyo
-    susilonurcahyo@gmail.comm    
+    susilonurcahyo@gmail.com
 
     Some library are copyright to their respective owners.
 
@@ -16,7 +16,7 @@ namespace Bantingan;
 
     Bantingan Framework is free, open source, and GPL friendly. You can use it for commercial projects, open source projects, or really almost whatever you want.   
 
-    This application is provided to you “as is” without warranty of any kind, either express or implied, including, but not limited to, the implied warranties of merchantability, fitness for a particular purpose or non-infringement.
+    This application is provided to you "as is" without warranty of any kind, either express or implied, including, but not limited to, the implied warranties of merchantability, fitness for a particular purpose or non-infringement.
 */
 use \RedBeanPHP\R as R;
 
