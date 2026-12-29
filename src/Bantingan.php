@@ -74,17 +74,44 @@ class Bantingan
 
     private function startSecureSession(): void
     {
+        // Allow config to skip sessions entirely (JSON/API-only apps).
+        $appSettings = defined('APPLICATION_SETTINGS') && is_array(APPLICATION_SETTINGS)
+            ? APPLICATION_SETTINGS
+            : [];
+        if (!empty($appSettings['SessionDisabled'])) {
+            return;
+        }
         if (session_status() === PHP_SESSION_ACTIVE || headers_sent()) {
             return;
         }
+        // Detect HTTPS directly or via TLS-terminating proxy.
+        $isHttps = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
         session_set_cookie_params([
             'lifetime' => 0,
             'path' => '/',
-            'secure' => isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+            'secure' => $isHttps,
             'httponly' => true,
             'samesite' => 'Lax',
         ]);
         session_start();
+        $this->sendSecurityHeaders();
+    }
+
+    /**
+     * Baseline security headers for every HTML/JSON response.
+     */
+    private function sendSecurityHeaders(): void
+    {
+        if (headers_sent()) {
+            return;
+        }
+        header('X-Content-Type-Options: nosniff');
+        header('X-Frame-Options: SAMEORIGIN');
+        header('Referrer-Policy: strict-origin-when-cross-origin');
+        if (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
+            header('Strict-Transport-Security: max-age=15552000; includeSubDomains');
+        }
     }
 
     /**
@@ -273,9 +300,16 @@ class Bantingan
             $errorPage->baseController = $controllerName;
             $errorPage->viewBag->pageTitle = 'Error ' . $code;
             $errorPage->viewBag->errorCode = $code;
-            // NOTE: escape this in the error template, e.g. {$errorMessage|escape}.
-            $errorPage->viewBag->errorMessage = $errorException->getMessage();
-            $errorPage->viewBag->errorException = $errorException;
+            // Escaped here so templates cannot accidentally render raw
+            // exception text (XSS) even without |escape.
+            $errorPage->viewBag->errorMessage = htmlspecialchars(
+                $errorException->getMessage(),
+                ENT_QUOTES,
+                'UTF-8'
+            );
+            // Do NOT expose the raw exception object to templates — it can
+            // dump stack traces / SQL. Log it for operators instead.
+            error_log('[Bantingan] ' . $errorException->getMessage());
 
             try {
                 $errorPage->Render($controllerName . $methodName);

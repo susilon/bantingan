@@ -29,28 +29,46 @@ class PageGenerator
     public string $baseController = '';
     public string $namespace = '';
 
+    /** Shared Smarty engine for the whole request (avoids re-init per render). */
+    private static ?object $sharedSmarty = null;
+
     public function __construct()
     {
         $this->viewBag = new \StdClass();
     }
 
     /**
-     * Reuses one Smarty instance per generator and supports both
-     * Smarty 5 (`Smarty\Smarty`) and legacy Smarty 4 (`Smarty`).
+     * Reuses one Smarty instance per request (static shared instance) and
+     * supports both Smarty 5 (`Smarty\Smarty`) and legacy Smarty 4 (`Smarty`).
      */
     public function getSmarty(): object
     {
-        if ($this->smarty == null) {
-            if (class_exists(\Smarty\Smarty::class)) {
-                $this->smarty = new \Smarty\Smarty();
-            } elseif (class_exists(\Smarty::class)) {
-                $this->smarty = new \Smarty();
-            } else {
-                throw new \RuntimeException('Smarty engine not found. Run: composer require smarty/smarty:^5.0');
-            }
+        if (self::$sharedSmarty !== null) {
+            return self::$sharedSmarty;
         }
 
-        return $this->smarty;
+        if (class_exists(\Smarty\Smarty::class)) {
+            self::$sharedSmarty = new \Smarty\Smarty();
+        } elseif (class_exists(\Smarty::class)) {
+            self::$sharedSmarty = new \Smarty();
+        } else {
+            throw new \RuntimeException('Smarty engine not found. Run: composer require smarty/smarty:^5.0');
+        }
+
+        // Auto-escape all template output by default (XSS defense).
+        // Templates needing raw HTML can still use |nofilter.
+        if (property_exists(self::$sharedSmarty, 'escape_html')) {
+            self::$sharedSmarty->escape_html = true;
+        }
+
+        $appSettings = defined('APPLICATION_SETTINGS') && is_array(APPLICATION_SETTINGS)
+            ? APPLICATION_SETTINGS
+            : [];
+        // Caching is opt-in via config so production can enable it;
+        // default 0 preserves the previous behaviour.
+        self::$sharedSmarty->caching = $appSettings['Smarty_Caching'] ?? 0;
+
+        return self::$sharedSmarty;
     }
 
     /**
@@ -135,6 +153,21 @@ class PageGenerator
         if (preg_match('/^[a-z0-9.-]+$/', $host) !== 1) {
             return 'localhost';
         }
-        return substr($host, 0, 253);
+        $host = substr($host, 0, 253);
+
+        // Mirror Controller::trustedHost — honour TrustedHosts allowlist.
+        $appSettings = defined('APPLICATION_SETTINGS') && is_array(APPLICATION_SETTINGS)
+            ? APPLICATION_SETTINGS
+            : [];
+        if (isset($appSettings['TrustedHosts']) && is_array($appSettings['TrustedHosts'])) {
+            $allowed = $appSettings['TrustedHosts'];
+            if (in_array($host, $allowed, true)) {
+                return $host;
+            }
+            if (count($allowed) > 0 && is_string($allowed[0]) && $allowed[0] !== '') {
+                return $allowed[0];
+            }
+        }
+        return $host;
     }
 }

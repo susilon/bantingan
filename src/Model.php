@@ -198,7 +198,11 @@ class Model extends \RedBeanPHP\SimpleModel
             $keys = [];
             $values = [];
             foreach ($parameterarray as $key => $value) {
-                $keys[] = $key . '=?';
+                // Column names become raw SQL identifiers — allowlist only.
+                if (preg_match('/^[A-Za-z0-9_]+$/', (string) $key) !== 1) {
+                    throw new \InvalidArgumentException('Invalid column name in find condition.');
+                }
+                $keys[] = $key . ' = ?';
                 $values[] = $value;
             }
             $keystring = implode(' and ', $keys);
@@ -270,12 +274,13 @@ class Model extends \RedBeanPHP\SimpleModel
 
                     $query = 'select * from ' . $tablename . ' ' . $limit;
                 }
-                // NOTE: always use bound $parameter bindings here; never
-                // interpolate variables into $query (SQL injection).
-                return isset($parameter) ? R::getAll($query, $parameter) : R::getAll($query);
-            } catch (\Throwable $err) {
-                throw new \Exception($err->getMessage(), 50);
-            }
+                    // NOTE: always use bound $parameter bindings here; never
+                    // interpolate variables into $query (SQL injection).
+                    return isset($parameter) ? R::getAll($query, $parameter) : R::getAll($query);
+                } catch (\Throwable $err) {
+                    error_log('[Model:getAll] ' . $err->getMessage());
+                    throw new \Exception('Database operation failed.', 50);
+                }
         }
 
         throw new \Exception('Cannot get object, table name is unknown.', 50);
@@ -286,7 +291,8 @@ class Model extends \RedBeanPHP\SimpleModel
         try {
             return isset($parameter) ? R::getRow($query, $parameter) : R::getRow($query);
         } catch (\Throwable $err) {
-            throw new \Exception($err->getMessage(), 50);
+            error_log('[Model:getRow] ' . $err->getMessage());
+            throw new \Exception('Database operation failed.', 50);
         }
     }
 
@@ -295,7 +301,8 @@ class Model extends \RedBeanPHP\SimpleModel
         try {
             return isset($parameter) ? R::getCell($query, $parameter) : R::getCell($query);
         } catch (\Throwable $err) {
-            throw new \Exception($err->getMessage(), 50);
+            error_log('[Model:getCell] ' . $err->getMessage());
+            throw new \Exception('Database operation failed.', 50);
         }
     }
 
@@ -304,7 +311,8 @@ class Model extends \RedBeanPHP\SimpleModel
         try {
             return isset($parameter) ? R::exec($query, $parameter) : R::exec($query);
         } catch (\Throwable $err) {
-            throw new \Exception($err->getMessage(), 50);
+            error_log('[Model:execSql] ' . $err->getMessage());
+            throw new \Exception('Database operation failed.', 50);
         }
     }
 
@@ -327,17 +335,20 @@ class Model extends \RedBeanPHP\SimpleModel
      * Copies request data onto a bean. Pass $allowedFields to whitelist
      * mass assignment; `id` is never overwritten.
      *
+     * SECURITY: $allowedFields is required — with no whitelist every key
+     * in $newdata (e.g. privilege flags from a request) would be copied.
+     *
      * @param object $olddata RedBean bean
      * @param array|object $newdata
-     * @param list<string>|null $allowedFields
+     * @param list<string> $allowedFields
      */
-    private function updateModel(object $olddata, array|object $newdata, ?array $allowedFields = null)
+    private function updateModel(object $olddata, array|object $newdata, array $allowedFields): object
     {
         foreach ($newdata as $key => $value) {
             if ($key === 'id' || $key === '_type') {
                 continue;
             }
-            if ($allowedFields !== null && !in_array((string) $key, $allowedFields, true)) {
+            if (!in_array((string) $key, $allowedFields, true)) {
                 continue;
             }
             $olddata->$key = $value;

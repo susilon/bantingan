@@ -96,23 +96,27 @@ class Settings
             $path = pathinfo($configfile);
             $webconfigfile = @file_get_contents($configfile);
             if ($webconfigfile === false) {
-                throw new \RuntimeException('Configuration File Not Found: ' . $configfile);
+                // Log full path server-side; expose only the file name to callers.
+                error_log('[Settings] Configuration file not found: ' . $configfile);
+                throw new \RuntimeException('Configuration File Not Found: ' . basename($configfile));
             }
             $webconfig = Yaml::parse($webconfigfile);
 
             if (!isset($webconfig) || !is_array($webconfig)) {
-                throw new \RuntimeException('Configuration File Error: ' . $configfile);
+                error_log('[Settings] Configuration file error: ' . $configfile);
+                throw new \RuntimeException('Configuration File Error: ' . basename($configfile));
             }
 
             foreach ($webconfig as $key => $settings) {
                 if ($key == 'load_settings') {
                     if (!is_array($settings)) {
-                        throw new \RuntimeException('Invalid load_settings section in ' . $configfile);
+                        throw new \RuntimeException('Invalid load_settings section in ' . basename($configfile));
                     }
                     foreach ($settings as $settingsname => $settingsfile) {
                         $settingscontent = @file_get_contents($path['dirname'] . '/' . $settingsfile);
                         if ($settingscontent === false) {
-                            throw new \RuntimeException('Additional Configuration File Not Found: ' . $settingsfile);
+                            error_log('[Settings] Additional config not found: ' . $settingsfile);
+                            throw new \RuntimeException('Additional Configuration File Not Found: ' . basename((string) $settingsfile));
                         }
                         $settingsvalue = Yaml::parse($settingscontent);
                         if (!is_array($settingsvalue)) {
@@ -134,7 +138,8 @@ class Settings
                 }
             }
         } catch (ParseException $exception) {
-            throw new \RuntimeException('Unable to parse the config file: ' . $exception->getMessage(), 0, $exception);
+            error_log('[Settings] Unable to parse config: ' . $exception->getMessage());
+            throw new \RuntimeException('Unable to parse the config file: ' . basename($configfile), 0, $exception);
         }
 
         // load default language (whitelisted to prevent local file inclusion)
@@ -165,9 +170,27 @@ class Settings
         }
         ini_set('session.gc_maxlifetime', (string) $gcMaxLifetime);
 
-        // autoloader for application Controllers / Models / Modules
-        $loader = new Psr4AutoloaderClass();
-        $loader->register();
+        // Prefer Composer's autoloader when available (classmap-optimized,
+        // opcode-cache friendly). Fall back to the custom PSR-4 loader only
+        // when vendor/autoload.php has not been included yet.
+        $composerAutoload = APPLICATION_BASEPATH . '/vendor/autoload.php';
+        if (is_file($composerAutoload)) {
+            require_once $composerAutoload;
+            // Reuse the already-registered Composer loader instance if present.
+            $loader = null;
+            foreach (spl_autoload_functions() as $fn) {
+                if (is_array($fn) && isset($fn[0]) && $fn[0] instanceof \Composer\Autoload\ClassLoader) {
+                    $loader = $fn[0];
+                    break;
+                }
+            }
+        } else {
+            $loader = null;
+        }
+        if ($loader === null) {
+            $loader = new Psr4AutoloaderClass();
+            $loader->register();
+        }
 
         $controllers = $appSettings['Controllers'] ?? null;
         if (is_string($controllers) && $controllers !== '') {

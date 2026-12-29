@@ -1,17 +1,10 @@
 <?php
-<<<<<<< HEAD
 declare(strict_types=1);
-=======
->>>>>>> ce90b56f7388975b389bdea343a29b10f4a701f8
 namespace Bantingan;
 /*		
     This is the application base controller
 
-<<<<<<< HEAD
     Bantingan Framework v4
-=======
-    Bantingan Framework v3
->>>>>>> ce90b56f7388975b389bdea343a29b10f4a701f8
     Copyright (C) 2023 by Susilo Nurcahyo
     susilonurcahyo@gmail.com
 
@@ -19,19 +12,12 @@ namespace Bantingan;
 
 	Bantingan Framework is free, open source, and GPL friendly. You can use it for commercial projects, open source projects, or really almost whatever you want.	
 
-<<<<<<< HEAD
 	This application is provided to you “as is” without warranty of any kind, either express or implied, including, but not limited to, the implied warranties of merchantability, fitness for a particular purpose or non-infringement.
 */
-=======
-	This application is provided to you "as is" without warranty of any kind, either express or implied, including, but not limited to, the implied warranties of merchantability, fitness for a particular purpose or non-infringement.
-*/
-use Bantingan\AppRouter;
->>>>>>> ce90b56f7388975b389bdea343a29b10f4a701f8
 use Bantingan\PageGenerator;
 
 class Controller
 {
-<<<<<<< HEAD
     public \StdClass $viewBag;
 
     public ?string $fileName = null;
@@ -67,25 +53,10 @@ class Controller
 
         $this->baseUrl = $this->baseUrl();
 
-        // Guard the implicit action call: only real public actions of the
-        // child controller may run (never base helpers or magic methods).
-        $action = (string) BANTINGAN_ACTION_NAME;
-        if (!method_exists($this, $action)) {
-            throw new \Exception('Method does not exists', 404);
-        }
-        $findmethod = new \ReflectionMethod($this, $action);
-        if (!$findmethod->isPublic()
-            || $findmethod->isStatic()
-            || $findmethod->isConstructor()
-            || $findmethod->isDestructor()
-            || $findmethod->getDeclaringClass()->getName() === self::class) {
-            throw new \Exception('Resources Not Found..', 404);
-        }
-        /** @var list<string> $params */
-        $params = array_values((array) BANTINGAN_PARAMETER);
-        if ($findmethod->getNumberOfRequiredParameters() > count($params)) {
-            throw new \Exception('Arguments not valid', 404);
-        }
+        // NOTE: action validation (public, non-static, not a base helper,
+        // sufficient arity) is performed once by
+        // Bantingan::assertCallableAction() before this constructor runs —
+        // no duplicate ReflectionMethod check here.
 
         $this->requestMethod = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
         if ($this->requestMethod == 'GET') {
@@ -131,7 +102,24 @@ class Controller
         if (preg_match('/^[a-z0-9.-]+$/', $host) !== 1) {
             return 'localhost';
         }
-        return substr($host, 0, 253);
+        $host = substr($host, 0, 253);
+
+        // Prefer an explicit allowlist so a forged Host header cannot
+        // poison generated links (cache / password-reset poisoning).
+        $appSettings = defined('APPLICATION_SETTINGS') && is_array(APPLICATION_SETTINGS)
+            ? APPLICATION_SETTINGS
+            : [];
+        if (isset($appSettings['TrustedHosts']) && is_array($appSettings['TrustedHosts'])) {
+            $allowed = $appSettings['TrustedHosts'];
+            if (in_array($host, $allowed, true)) {
+                return $host;
+            }
+            // Host not in allowlist — fall back to the first trusted host.
+            if (count($allowed) > 0 && is_string($allowed[0]) && $allowed[0] !== '') {
+                return $allowed[0];
+            }
+        }
+        return $host;
     }
 
     /**
@@ -147,6 +135,44 @@ class Controller
         $value = $_SESSION['flashMsg'][$key] ?? null;
         unset($_SESSION['flashMsg'][$key]);
         return $value;
+    }
+
+    /**
+     * Returns the CSRF token for the current session (creating it lazily).
+     * Embed in forms: <input type="hidden" name="csrf_token" value="{$csrfToken}">
+     */
+    public function csrfToken(): string
+    {
+        if (empty($_SESSION['csrf_token']) || !is_string($_SESSION['csrf_token'])) {
+            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+        }
+        return $_SESSION['csrf_token'];
+    }
+
+    /**
+     * Validates the CSRF token from POST body or X-CSRF-Token header.
+     * Call at the top of every state-changing action.
+     */
+    protected function assertCsrf(): void
+    {
+        $sent = $_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+        $expected = $_SESSION['csrf_token'] ?? '';
+        if (!is_string($sent) || $sent === ''
+            || !is_string($expected) || $expected === ''
+            || !hash_equals($expected, $sent)) {
+            throw new \Exception('Invalid CSRF token.', 403);
+        }
+    }
+
+    /**
+     * Regenerate the session ID — call after login / privilege change
+     * to prevent session fixation.
+     */
+    protected function regenerateSession(): void
+    {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_regenerate_id(true);
+        }
     }
 
     // return html
@@ -224,9 +250,13 @@ class Controller
         $canvas = $dompdf->getCanvas();
         $pdf = $canvas->get_cpdf();
 
+        $pageCount = null;
         foreach ($pdf->objects as &$o) {
-            if ($o['t'] === 'contents') {
-                $o['c'] = str_replace('DOMPDF_PAGE_COUNT_PLACEHOLDER', (string) $canvas->get_page_count(), $o['c']);
+            if (($o['t'] ?? '') === 'contents'
+                && str_contains((string) $o['c'], 'DOMPDF_PAGE_COUNT_PLACEHOLDER')) {
+                // Resolve page count only when the placeholder is present.
+                $pageCount ??= (string) $canvas->get_page_count();
+                $o['c'] = str_replace('DOMPDF_PAGE_COUNT_PLACEHOLDER', $pageCount, $o['c']);
             }
         }
         unset($o);
@@ -255,177 +285,37 @@ class Controller
         }
 
         $dataJson = new \StdClass();
-=======
-	public $viewBag;
-
-	public $fileName;
-	public $paperSize;
-	public $pageOrientation;
-
-	public $isGET = false;
-	public $isPOST = false;
-
-	public $baseUrl;
-	public $basePath;
-
-	public $namespace;
-
-	public $smartyPlugin = [];
-
-	public function __construct()
-	{
-		if (!isset($this->viewBag)) {
-			$this->viewBag = new \StdClass();			
-		}		
-		
-		$this->baseUrl = '//'.($_SERVER['HTTP_HOST'] ?? '');
-		if (!empty(APPLICATION_SETTINGS["BaseUrl"])) {
-			$this->baseUrl .= '/'.APPLICATION_SETTINGS["BaseUrl"];
-		}
-
-		if (!method_exists($this, BANTINGAN_ACTION_NAME)) {			
-			throw new \Exception('Method does not exists', 404);			
-		} else {				
-			$findmethod = new \ReflectionMethod($this, BANTINGAN_ACTION_NAME);			
-			if ($findmethod->getNumberOfRequiredParameters() > count(BANTINGAN_PARAMETER)) {
-				throw new \Exception('Arguments not valid', 404);
-			}
-		}
-
-		if ($_SERVER['REQUEST_METHOD'] == 'GET') {
-			$this->isGET = true;			
-		} else if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-			$this->isPOST = true;			
-		}
-	}
-
-	public function baseUrl() {
-		$this->basePath = __DIR__."/../";
-		$this->baseUrl = '//'.($_SERVER['HTTP_HOST'] ?? '');
-		if (!empty(APPLICATION_SETTINGS["BaseUrl"])) {
-			$this->baseUrl .= '/'.APPLICATION_SETTINGS["BaseUrl"];
-		}
-		return $this->baseUrl;
-	}
-
-	public function flash($key, $value=null)
-	{
-		if ($value != null) {
-			$_SESSION["flashMsg"][$key] = $value;
-		} else {			
-			$value = $_SESSION["flashMsg"][$key] ?? null;
-			$_SESSION["flashMsg"][$key] = null;				
-		}		
-		return $value;
-	}
-
-	public function page($viewPathArg=null)
-	{
-		$page = new PageGenerator;
-		$smarty = $page->getSmarty();
-		$this->registerPlugin($smarty);
-
-		$page->viewBag = $this->viewBag;
-		$page->namespace = $this->namespace;
-		return $page->create($viewPathArg);		
-	}
-
-	public function view($viewPathArg=null)
-	{
-		$page = new PageGenerator;
-		$smarty = $page->getSmarty();
-		$this->registerPlugin($smarty);
-
-		$page->viewBag = $this->viewBag;
-		$page->namespace = $this->namespace;		
-		$page->render($viewPathArg);
-
-		return $this;		
-	}
-
-	private function generatePdf($viewPathArg = null)
-	{
-		$html = $this->page($viewPathArg);
-		
-		$dompdf = new \Dompdf\Dompdf();
-		$dompdf->load_html($html);
-		$dompdf->set_paper($this->paperSize ?? 'A4', $this->pageOrientation ?? 'Portrait');
-		
-		$options = $dompdf->getOptions();
-		$options->setIsRemoteEnabled(true);
-		$options->setIsPhpEnabled(true); 
-		$dompdf->setOptions($options);  
-
-		$dompdf->render();
-
-		$dompdf = $this->dompdfInjectPageCount($dompdf);
-
-		$fileName = $this->fileName ?? BANTINGAN_ACTION_NAME;
-		
-		return [$dompdf, $fileName];
-	}
-
-	protected function dompdfView($viewPathArg = null)
-	{		
-		[$dompdf, $fileName] = $this->generatePdf($viewPathArg);
-		$dompdf->stream($fileName.".pdf", ["Attachment" => false]);
-	}
-
-	protected function dompdfFile($viewPathArg = null)
-	{		
-		[$dompdf, $fileName] = $this->generatePdf($viewPathArg);
-		$dompdf->stream($fileName.".pdf", ["Attachment" => true]);
-	}
-
-	protected function dompdfInjectPageCount(\Dompdf\Dompdf $dompdf)
-	{
-	    /** @var CPDF $canvas */
-	    $canvas = $dompdf->getCanvas();
-	    $pdf = $canvas->get_cpdf();
-
-	    foreach ($pdf->objects as &$o) {
-	        if ($o['t'] === 'contents') {
-	            $o['c'] = str_replace('DOMPDF_PAGE_COUNT_PLACEHOLDER', $canvas->get_page_count(), $o['c']);
-	        }
-	    }
-
-        return $dompdf;
-    }
-
-    /**
-     * Strips CR/LF and path components so the name is safe for
-     * `Content-Disposition` headers and file systems.
-     */
-    protected function safeFileName(string $name): string
-    {
-        $name = (string) preg_replace('/[\r\n]+/', '', $name);
-        $name = basename(str_replace('\\', '/', $name));
-        $name = (string) preg_replace('/[^A-Za-z0-9._-]+/', '_', $name);
-        $name = trim($name, '._');
-        return $name !== '' ? substr($name, 0, 120) : 'download';
-    }
-
-	protected function jsonResponse($status, $message, $data, $option=null)
-	{
-		header('Content-Type: application/json');
-    // standard Bantingan Json format
-    protected function jsonResponse(mixed $status, string $message, mixed $data, ?int $option = null): void
-    {
-        if (!headers_sent()) {
-            header('Content-Type: application/json; charset=utf-8');
-        }
-
-		$dataJson = new \StdClass();
->>>>>>> ce90b56f7388975b389bdea343a29b10f4a701f8
         $dataJson->status = $status;
         $dataJson->message = $message;
         $dataJson->data = $data;
 
-<<<<<<< HEAD
         echo json_encode($dataJson, $option ?? 0);
     }
 
-    // file xls download
+    /**
+     * Fast path: build an XLSX directly from a 2-D array (no HTML parsing).
+     * Prefer this over xlsFile() for data-only exports.
+     */
+    protected function xlsFromArray(array $rows, ?string $filename = null): void
+    {
+        $fileName = $this->safeFileName($filename ?? (string) BANTINGAN_ACTION_NAME);
+
+        $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->fromArray($rows, null, 'A1', true);
+
+        $writer = \PhpOffice\PhpSpreadsheet\IOFactory::createWriter($spreadsheet, 'Xlsx');
+        if (!headers_sent()) {
+            header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            header('Content-Disposition: attachment; filename="' . $fileName . '.xlsx"');
+            header('Cache-Control: max-age=0');
+        }
+        $writer->save('php://output');
+        $spreadsheet->disconnectWorksheets();
+        exit;
+    }
+
+    // file xls download (HTML view path — slower; prefer xlsFromArray for data)
     protected function xlsFile(?string $viewPathArg = null): void
     {
         $fileName = $this->safeFileName($this->fileName ?? (string) BANTINGAN_ACTION_NAME);
@@ -512,6 +402,37 @@ class Controller
             || preg_match('/^\s*(javascript|data|vbscript)\s*:/i', $url) === 1) {
             throw new \InvalidArgumentException('Invalid redirect URL.');
         }
+
+        // Open-redirect guard: allow relative paths, same-host URLs, or an
+        // explicit allowlist in APPLICATION_SETTINGS['TrustedRedirectHosts'].
+        $appSettings = defined('APPLICATION_SETTINGS') && is_array(APPLICATION_SETTINGS)
+            ? APPLICATION_SETTINGS
+            : [];
+        $allowedHosts = isset($appSettings['TrustedRedirectHosts']) && is_array($appSettings['TrustedRedirectHosts'])
+            ? $appSettings['TrustedRedirectHosts']
+            : [];
+
+        $parts = parse_url($url);
+        $targetHost = isset($parts['host']) ? strtolower((string) $parts['host']) : null;
+
+        if ($targetHost === null) {
+            // Relative path (starts with / or no host) — same-origin by definition.
+            if ($url !== '' && $url[0] !== '/' && preg_match('#^[a-z][a-z0-9+.-]*:#i', $url) === 1) {
+                throw new \InvalidArgumentException('Invalid redirect URL.');
+            }
+        } else {
+            $currentHost = strtolower((string) preg_replace(
+                '/:\d+$/',
+                '',
+                (string) ($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? 'localhost')
+            ));
+            $isSameHost = $targetHost === $currentHost;
+            $isAllowed = in_array($targetHost, $allowedHosts, true);
+            if (!$isSameHost && !$isAllowed) {
+                throw new \InvalidArgumentException('Redirect host not allowed.');
+            }
+        }
+
         if (!headers_sent()) {
             header('Location: ' . $url);
         }
@@ -603,135 +524,3 @@ class Controller
         }
     }
 }
-=======
-		if ($option != null) {
-			echo json_encode($dataJson, $option);		
-		} else {
-			echo json_encode($dataJson);		
-		}
-	}
-
-	protected function xlsFile($viewPathArg = null)
-	{
-		$fileName = $this->fileName ?? BANTINGAN_ACTION_NAME;
-
-		$html = $this->page($viewPathArg);
-		$reader = new \PhpOffice\PhpSpreadsheet\Reader\Html();
-		$spreadsheet = $reader->loadFromString($html);
-		unset($reader);
-
-		$writer = \PhpOffice\PhpSpreadsheet\IOFactory::createWriter($spreadsheet, 'Xlsx');		
-		header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-		header('Content-Disposition: attachment; filename="'.$fileName.'.xlsx"');
-		header('Cache-Control: max-age=0');
-		$writer->save("php://output");
-		exit;
-	}
-
-	protected function redirectToAction($actionName, $controllerName=null, $objectParameter=null)
-	{
-		$found = false;
-		$pattern = '/(?:^\.?\.?\/)?([a-zA-Z0-9_]+)(?:\/)?$/';
-		
-		if (isset($controllerName) && !empty($controllerName) && !is_null($controllerName)) {			
-			preg_match($pattern, $controllerName, $matches);
-			if (!empty($matches)) {
-				$controllerName = $matches[1];
-
-				if (ROUTE_SETTINGS != null && count(ROUTE_SETTINGS) > 0)  {
-					$newPattern = '/\/' . preg_quote($controllerName, '/') . '\/?$/'; 
-
-					$result = [];
-
-					foreach (ROUTE_SETTINGS as $key => $value) {
-						if (preg_match($newPattern, $value['path'])) {
-							$result[] = $value;
-							break;
-						}
-					}
-
-					if (count($result) > 0) { 
-						$found = true;
-						$route = $result[0];
-						if (isset($route["namespace"]) && !empty($route["namespace"])) {
-							$namespacepath = $route["namespace"];
-						}
-					}
-				}
-			}
-		}
-		
-		if (!$found) {
-			$namespacepath = "";
-			if ($this->namespace != "") {
-				$namespacepath = strtolower($this->namespace)."/";
-			}
-		}
-
-		$newUrl =  $this->baseUrl()."/".$namespacepath.BANTINGAN_CONTROLLER_NAME."/".$actionName;
-		if (isset($controllerName)) {
-			// override controller name if exists in parameter
-			$newUrl =  $this->baseUrl()."/".$namespacepath.$controllerName."/".$actionName;
-			if (isset($objectParameter)) {
-				$newUrl =  $this->baseUrl()."/".$namespacepath.$controllerName."/".$actionName."/".$objectParameter;
-			}
-		}
-		header("Location: ".$newUrl);
-		exit;
-	}
-
-	protected function redirectToURL($url)
-	{
-		header("Location: ".$url); 
-		exit;
-	}
-
-	protected function json($data, $option = 0)
-	{
-		header('Content-Type: application/json');
-		echo json_encode($data, $option);
-	}
-
-	protected function jsonGz($data, $option=null)
-	{		
-		ob_start('ob_gzhandler');
-		header('Content-Type: text/plain');
-		header('Content-Encoding: gzip');
-		echo gzencode(json_encode($data, $option));
-	}
-
-	protected function csvView($data, $withheader, $delimiter=null, $enclosure=null)
-	{
-		$file = fopen('php://output', 'w');
-		
-		if ($withheader && !empty($data) && isset($data[0])) {
-			$keys = array_keys($data[0]);
-			fputcsv($file, $keys);
-		}
-
-		foreach ($data as $row) 
-		{
-		  fputcsv($file, $row);
-		}
-		
-		fclose($file);
-	}
-
-	protected function csvFile($data, $withheader, $filename, $delimiter=null, $enclosure=null)
-	{		
-		header('Content-Type: text/csv');
-		header('Content-Disposition: attachment; filename="'.$filename.'.csv"');
-		
-		return $this->CSVView($data, $withheader, $delimiter, $enclosure);
-	}
-
-	private function registerPlugin($smarty)
-	{		
-		if (count($this->smartyPlugin)>0) {
-			foreach($this->smartyPlugin as $plugin) {
-				$smarty->registerPlugin($plugin->modifier, $plugin->name, $plugin->name);
-			}
-		}
-	}
-}
->>>>>>> ce90b56f7388975b389bdea343a29b10f4a701f8

@@ -163,17 +163,46 @@ sample route.config
             ['controller' => $defaultController, 'action' => 'index', 'parameters' => null] // default values
         ));
 
-        // NOTE: for high-traffic apps, dump these routes once with
-        // Symfony\Component\Routing\Generator\Dumper\PhpMatcherDumper and
-        // load the cached matcher instead of rebuilding per request.
         if (!empty($appSettings['BaseUrl']) && is_string($appSettings['BaseUrl'])) {
             $routes->addPrefix('/' . trim($appSettings['BaseUrl'], '/'));
         }
+
         $context = new RequestContext('');
-        $matcher = new UrlMatcher($routes, $context);
+
+        // Cached matcher when APPLICATION_SETTINGS['RouteCacheDir'] is set;
+        // otherwise build the matcher per request (previous behaviour).
+        $cacheDir = isset($appSettings['RouteCacheDir']) && is_string($appSettings['RouteCacheDir'])
+            ? $appSettings['RouteCacheDir']
+            : '';
         $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
         if (!is_string($path) || $path === '') {
             $path = '/';
+        }
+
+        if ($cacheDir !== '') {
+            if (!is_dir($cacheDir)) {
+                @mkdir($cacheDir, 0755, true);
+            }
+            // Hash the route definitions so config changes auto-invalidate.
+            $cacheFile = rtrim($cacheDir, '/') . '/symfony_routes_' . md5(serialize($routeSettings)) . '.php';
+            if (!is_file($cacheFile)) {
+                try {
+                    $code = "<?php\nreturn unserialize(" . var_export(serialize($routes), true) . ");\n";
+                    file_put_contents($cacheFile, $code);
+                } catch (\Throwable $e) {
+                    error_log('[AppRouter] Route cache write failed: ' . $e->getMessage());
+                    $cacheFile = '';
+                }
+            }
+            if ($cacheFile !== '' && is_file($cacheFile)) {
+                /** @var RouteCollection $cachedRoutes */
+                $cachedRoutes = require $cacheFile;
+                $matcher = new UrlMatcher($cachedRoutes, $context);
+            } else {
+                $matcher = new UrlMatcher($routes, $context);
+            }
+        } else {
+            $matcher = new UrlMatcher($routes, $context);
         }
 
         $route = $matcher->match($path);

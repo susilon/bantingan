@@ -204,15 +204,31 @@ sample route.config
             array_merge(['_route' => 'home'], $fallbackHandler)
         );
 
-        // NOTE: for high-traffic apps, build this dispatcher once with
-        // FastRoute\cachedDispatcher and load the cached dispatcher instead
-        // of rebuilding per request.
+        // Use FastRoute's cached dispatcher when a cache directory is
+        // configured (APPLICATION_SETTINGS['RouteCacheDir']). Falls back
+        // to a per-request dispatcher when unset — same behaviour as before.
         $methods = self::HTTP_METHODS;
-        $dispatcher = simpleDispatcher(static function ($r) use ($definitions, $methods): void {
+        $routeCallback = static function ($r) use ($definitions, $methods): void {
             foreach ($definitions as $d) {
                 $r->addRoute($methods, $d['pattern'], $d['handler']);
             }
-        });
+        };
+
+        $cacheDir = isset($appSettings['RouteCacheDir']) && is_string($appSettings['RouteCacheDir'])
+            ? $appSettings['RouteCacheDir']
+            : '';
+        if ($cacheDir !== '') {
+            $cacheFile = rtrim($cacheDir, '/') . '/fastroute_' . md5(serialize($definitions)) . '.cache';
+            if (!is_dir($cacheDir)) {
+                @mkdir($cacheDir, 0755, true);
+            }
+            $dispatcher = \FastRoute\cachedDispatcher($routeCallback, [
+                'cacheFile' => $cacheFile,
+                'cacheKey' => 'bantingan_routes',
+            ]);
+        } else {
+            $dispatcher = simpleDispatcher($routeCallback);
+        }
 
         $httpMethod = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
         if (!in_array($httpMethod, $methods, true)) {
